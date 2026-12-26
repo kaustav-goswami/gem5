@@ -243,6 +243,16 @@ class BaseCPU : public ClockedObject
 
     inline void workItemBegin() { baseStats.numWorkItemsStarted++; }
     inline void workItemEnd() { baseStats.numWorkItemsCompleted++; }
+
+    /**
+     * Account timing penalties introduced by the AMD SEV model.
+     *
+     * This records architectural-model overhead without pretending that every
+     * CPU model can accept an externally injected literal pipeline bubble.
+     */
+    void accountSevStall(Cycles cycles);
+    void accountSevVmexit(Cycles cycles);
+
     // @todo remove me after debugging with legion done
     Tick instCount() { return instCnt; }
 
@@ -702,6 +712,10 @@ class BaseCPU : public ClockedObject
         statistics::Formula ipc;
         statistics::Scalar numWorkItemsStarted;
         statistics::Scalar numWorkItemsCompleted;
+        statistics::Scalar sevStallCycles;
+        statistics::Scalar sevStallEvents;
+        statistics::Scalar sevVmexitCycles;
+        statistics::Scalar sevVmexitEvents;
     } baseStats;
 
   private:

@@ -114,6 +114,14 @@ void m5Syscall(ThreadContext *tc);
 void togglesync(ThreadContext *tc);
 void triggerWorkloadEvent(ThreadContext *tc);
 void m5Hypercall(ThreadContext *tc, uint64_t hypercall_id);
+void m5SevActivate(ThreadContext *tc, uint64_t asid, uint64_t vmsa_gpa,
+                   uint64_t flags);
+void m5SevDeactivate(ThreadContext *tc);
+uint64_t m5SnpRmpUpdate(ThreadContext *tc, uint64_t spa, uint64_t gpa,
+                        uint64_t attributes);
+uint64_t m5SnpPvalidate(ThreadContext *tc, uint64_t spa, uint64_t gpa,
+                       uint64_t validate);
+uint64_t m5SnpRmpRemove(ThreadContext *tc, uint64_t spa, uint64_t asid);
 
 /**
  * Execute a decoded M5 pseudo instruction
@@ -252,6 +260,26 @@ pseudoInstWork(ThreadContext *tc, uint8_t func, uint64_t &result)
 
       case M5OP_HYPERCALL:
         invokeSimcall<ABI>(tc, m5Hypercall);
+        return true;
+
+      case M5OP_SEV_ACTIVATE:
+        invokeSimcall<ABI>(tc, m5SevActivate);
+        return true;
+
+      case M5OP_SEV_DEACTIVATE:
+        invokeSimcall<ABI>(tc, m5SevDeactivate);
+        return true;
+
+      case M5OP_SNP_RMPUPDATE:
+        result = invokeSimcall<ABI, store_ret>(tc, m5SnpRmpUpdate);
+        return true;
+
+      case M5OP_SNP_PVALIDATE:
+        result = invokeSimcall<ABI, store_ret>(tc, m5SnpPvalidate);
+        return true;
+
+      case M5OP_SNP_RMPREMOVE:
+        result = invokeSimcall<ABI, store_ret>(tc, m5SnpRmpRemove);
         return true;
       default:
         warn("Unhandled m5 op: %#x\n", func);

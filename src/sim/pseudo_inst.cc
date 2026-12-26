@@ -51,6 +51,7 @@
 #include <string>
 #include <vector>
 
+#include "arch/generic/isa.hh"
 #include "base/debug.hh"
 #include "base/output.hh"
 #include "cpu/base.hh"
@@ -606,6 +607,66 @@ workend(ThreadContext *tc, uint64_t workid, uint64_t threadid)
             exitSimLoop("work items exit count reached");
         }
     }
+}
+
+void
+m5SevActivate(ThreadContext *tc, uint64_t asid, uint64_t vmsa_gpa,
+              uint64_t flags)
+{
+    DPRINTF(PseudoInst,
+            "pseudo_inst::m5SevActivate(asid=%llu, vmsa=%#llx, flags=%#llx)\n",
+            asid, vmsa_gpa, flags);
+    const bool sev_es = flags & 0x1;
+    const bool sev_snp = flags & 0x2;
+    tc->getIsaPtr()->sevActivate(
+        tc, static_cast<uint32_t>(asid), vmsa_gpa, sev_es, sev_snp);
+}
+
+void
+m5SevDeactivate(ThreadContext *tc)
+{
+    DPRINTF(PseudoInst, "pseudo_inst::m5SevDeactivate()\n");
+    tc->getIsaPtr()->sevDeactivate(tc);
+}
+
+uint64_t
+m5SnpRmpUpdate(ThreadContext *tc, uint64_t spa, uint64_t gpa,
+               uint64_t attributes)
+{
+    const uint32_t asid = attributes & 0xffffffffULL;
+    const uint8_t page_type = (attributes >> 32) & 0xff;
+    const bool validated = attributes & (1ULL << 40);
+    const bool immutable = attributes & (1ULL << 41);
+    const bool writable = attributes & (1ULL << 42);
+    DPRINTF(PseudoInst,
+            "pseudo_inst::m5SnpRmpUpdate(spa=%#llx, gpa=%#llx, "
+            "asid=%u, type=%u)\n",
+            spa, gpa, asid, page_type);
+    return tc->getSystemPtr()->updateSevRmp(
+        spa, gpa, asid, validated, page_type, immutable, writable);
+}
+
+uint64_t
+m5SnpPvalidate(ThreadContext *tc, uint64_t spa, uint64_t gpa,
+               uint64_t validate)
+{
+    const uint32_t asid = tc->getIsaPtr()->getExecutingAsid();
+    DPRINTF(PseudoInst,
+            "pseudo_inst::m5SnpPvalidate(spa=%#llx, gpa=%#llx, "
+            "asid=%u, validate=%llu)\n",
+            spa, gpa, asid, validate);
+    return tc->getSystemPtr()->pvalidateSevPage(
+        spa, gpa, asid, validate != 0);
+}
+
+uint64_t
+m5SnpRmpRemove(ThreadContext *tc, uint64_t spa, uint64_t asid)
+{
+    DPRINTF(PseudoInst,
+            "pseudo_inst::m5SnpRmpRemove(spa=%#llx, asid=%llu)\n",
+            spa, asid);
+    return tc->getSystemPtr()->removeSevRmp(
+        spa, static_cast<uint32_t>(asid));
 }
 
 void

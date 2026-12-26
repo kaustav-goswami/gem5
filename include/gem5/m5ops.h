@@ -67,6 +67,21 @@ void m5_panic(void);
 void m5_work_begin(uint64_t workid, uint64_t threadid);
 void m5_work_end(uint64_t workid, uint64_t threadid);
 void m5_hypercall(uint64_t hypercall_id);
+
+/*
+ * AMD SEV model lifecycle operations.
+ *
+ * activate flags: bit 0 = SEV-ES, bit 1 = SEV-SNP.
+ * RMPUPDATE attributes: ASID [31:0], page type [39:32], validated [40],
+ * immutable [41], writable [42].
+ */
+void m5_sev_activate(uint64_t asid, uint64_t vmsa_gpa, uint64_t flags);
+void m5_sev_deactivate(void);
+uint64_t m5_snp_rmpupdate(
+    uint64_t spa, uint64_t gpa, uint64_t attributes);
+uint64_t m5_snp_pvalidate(
+    uint64_t spa, uint64_t gpa, uint64_t validate);
+uint64_t m5_snp_rmpremove(uint64_t spa, uint64_t asid);
 /*
  * Send a very generic poke to the workload so it can do something. It's up to
  * the workload to know what information to look for to interpret an event,

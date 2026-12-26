@@ -39,6 +39,7 @@
 
 #include <functional>
 
+#include "arch/generic/isa.hh"
 #include "cpu/minor/cpu.hh"
 #include "cpu/minor/exec_context.hh"
 #include "cpu/minor/fetch1.hh"
@@ -425,6 +426,8 @@ Execute::takeInterrupt(ThreadID thread_id, BranchData &branch)
     if (interrupt != NoFault) {
         /* The interrupt *must* set pcState */
         cpu.getInterruptController(thread_id)->updateIntrInfo();
+        ThreadContext *tc = cpu.getContext(thread_id);
+        tc->getIsaPtr()->handleSevAsyncExit(tc);
         interrupt->invoke(cpu.getContext(thread_id));
 
         assert(!lsq.accessesInFlight());

@@ -125,6 +125,17 @@ class BaseISA : public SimObject
         handleLockedSnoopHit();
     }
 
+    /**
+     * AMD SEV lifecycle hooks. Architectures without an SEV model retain
+     * baseline behavior through these default no-op implementations.
+     */
+    virtual void
+    sevActivate(ThreadContext *tc, uint32_t asid, Addr vmsa_gpa,
+                bool sev_es, bool sev_snp)
+    {}
+    virtual void sevDeactivate(ThreadContext *tc) {}
+    virtual bool handleSevAsyncExit(ThreadContext *tc) { return false; }
+
     virtual void globalClearExclusive() {}
     virtual void
     globalClearExclusive(ExecContext *xc)

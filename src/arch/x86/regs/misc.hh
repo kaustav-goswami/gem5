@@ -408,6 +408,14 @@ enum : RegIndex
     XcrBase,
     Xcr0 = XcrBase,
 
+    // AMD SEV model state. These internal architectural registers are driven
+    // by m5 pseudo-ops until a full AMD-V/VMCB implementation exists.
+    SevActive,
+    SevAsid,
+    SevEsEnabled,
+    SevSnpEnabled,
+    SevVmsaGpa,
+
     NumRegs
 };
 

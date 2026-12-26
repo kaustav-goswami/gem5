@@ -43,6 +43,7 @@
 
 #include "cpu/o3/cpu.hh"
 
+#include "arch/generic/isa.hh"
 #include "cpu/activity.hh"
 #include "cpu/checker/cpu.hh"
 #include "cpu/checker/thread_context.hh"
@@ -703,6 +704,7 @@ CPU::processInterrupts(const Fault &interrupt)
     interrupts[0]->updateIntrInfo();
 
     DPRINTF(O3CPU, "Interrupt %s being handled\n", interrupt->name());
+    threadContexts[0]->getIsaPtr()->handleSevAsyncExit(threadContexts[0]);
     trap(interrupt, 0, nullptr);
 }
 

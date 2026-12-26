@@ -86,7 +86,19 @@ class ISA : public BaseISA
         return m5reg.cpl == 3;
     }
 
+    uint64_t
+    getExecutingAsid() const override
+    {
+        return readMiscRegNoEffect(misc_reg::SevActive) ?
+            readMiscRegNoEffect(misc_reg::SevAsid) : 0;
+    }
+
     void copyRegsFrom(ThreadContext *src) override;
+
+    void sevActivate(ThreadContext *tc, uint32_t asid, Addr vmsa_gpa,
+                     bool sev_es, bool sev_snp) override;
+    void sevDeactivate(ThreadContext *tc) override;
+    bool handleSevAsyncExit(ThreadContext *tc) override;
 
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;

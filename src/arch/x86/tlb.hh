@@ -39,6 +39,7 @@
 #define __ARCH_X86_TLB_HH__
 
 #include <list>
+#include <unordered_set>
 #include <vector>
 
 #include "arch/generic/tlb.hh"
@@ -109,6 +110,13 @@ namespace X86ISA
 
         AddrRange m5opRange;
 
+        /**
+         * Tags of RMP entries currently cached alongside translations.  The
+         * authoritative RMP remains system-wide on System.
+         */
+        std::unordered_set<Addr> sevRmpCache;
+        static constexpr size_t SevRmpCacheEntries = 64;
+
         struct TlbStats : public statistics::Group
         {
             TlbStats(statistics::Group *parent);
@@ -119,7 +127,19 @@ namespace X86ISA
             statistics::Scalar rdMisses;
             statistics::Scalar wrMisses;
             statistics::Scalar exMisses;
+            statistics::Scalar sevPrivateAccesses;
+            statistics::Scalar sevSharedAccesses;
+            statistics::Scalar sevRmpChecks;
+            statistics::Scalar sevRmpMisses;
+            statistics::Scalar sevRmpViolations;
+            statistics::Scalar sevRmpAliasFaults;
+            statistics::Scalar sevUnvalidatedFaults;
+            statistics::Scalar sevEncryptionCycles;
+            statistics::Scalar sevRmpCycles;
         } stats;
+
+        Fault sevAccessCheck(ThreadContext *tc, BaseMMU::Mode mode,
+                             Addr vaddr, Addr paddr);
 
         Fault translateInt(bool read, RequestPtr req, ThreadContext *tc);
 

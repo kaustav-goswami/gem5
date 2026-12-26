@@ -73,6 +73,25 @@ class ThreadContext;
 
 class System : public SimObject, public PCEventScope
 {
+  public:
+    /**
+     * Simplified AMD SEV-SNP Reverse Map Table entry.
+     *
+     * The real RMP is a system-wide in-memory structure indexed by system
+     * physical page.  Keeping this model on System (rather than in each TLB)
+     * preserves that global ownership invariant.  Addresses are page aligned.
+     */
+    struct SevRmpEntry
+    {
+        Addr gpa = 0;
+        uint32_t asid = 0;
+        uint8_t pageType = 0;
+        bool assigned = false;
+        bool validated = false;
+        bool immutable = false;
+        bool writable = true;
+    };
+
   private:
 
     /**
@@ -565,6 +584,21 @@ class System : public SimObject, public PCEventScope
      */
     const AddrRange _m5opRange;
 
+    /** AMD SEV/SEV-ES/SEV-SNP model configuration. */
+    const bool _sevEnabled;
+    const bool _sevEsEnabled;
+    const bool _sevSnpEnabled;
+    const Addr _sevPrivateStart;
+    const Addr _sevPrivateEnd;
+    const uint64_t _sevCBitMask;
+    const uint32_t _sevDefaultAsid;
+    const Cycles _sevMemoryLatency;
+    const Cycles _sevRmpLatency;
+    const Cycles _sevVmexitLatency;
+
+    /** System-wide RMP, indexed by 4 KiB-aligned system physical address. */
+    std::unordered_map<Addr, SevRmpEntry> _sevRmp;
+
   public:
     PARAMS(System);
 
@@ -576,6 +610,43 @@ class System : public SimObject, public PCEventScope
      * an invalid/empty range if disabled.
      */
     const AddrRange &m5opRange() const { return _m5opRange; }
+
+    bool sevEnabled() const { return _sevEnabled; }
+    bool sevEsEnabled() const { return _sevEnabled && _sevEsEnabled; }
+    bool sevSnpEnabled() const { return _sevEnabled && _sevSnpEnabled; }
+    Addr sevPrivateStart() const { return _sevPrivateStart; }
+    Addr sevPrivateEnd() const { return _sevPrivateEnd; }
+    uint64_t sevCBitMask() const { return _sevCBitMask; }
+    uint32_t sevDefaultAsid() const { return _sevDefaultAsid; }
+    Cycles sevMemoryLatency() const { return _sevMemoryLatency; }
+    Cycles sevRmpLatency() const { return _sevRmpLatency; }
+    Cycles sevVmexitLatency() const { return _sevVmexitLatency; }
+
+    bool
+    isSevPrivateAddr(Addr paddr) const
+    {
+        return sevEnabled() && paddr >= _sevPrivateStart &&
+               paddr < _sevPrivateEnd;
+    }
+
+    /** Return the RMP entry for an SPA page, or nullptr if unassigned. */
+    const SevRmpEntry *lookupSevRmp(Addr spa) const;
+
+    /**
+     * Assign or update an RMP entry.  Returns false if an immutable entry
+     * would be changed or if the page is outside the configured private range.
+     */
+    bool updateSevRmp(Addr spa, Addr gpa, uint32_t asid, bool validated,
+                      uint8_t page_type, bool immutable, bool writable);
+
+    /**
+     * Change a guest page's validated state.  The SPA, GPA and ASID must match
+     * the existing assignment.  Returns false on an ownership/mapping error.
+     */
+    bool pvalidateSevPage(Addr spa, Addr gpa, uint32_t asid, bool validate);
+
+    /** Remove a non-immutable RMP assignment. */
+    bool removeSevRmp(Addr spa, uint32_t asid);
 
   public:
 

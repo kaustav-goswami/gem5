@@ -183,10 +183,28 @@ System::System(const Params &p)
       _m5opRange(p.m5ops_base ?
                  RangeSize(p.m5ops_base, 0x10000) :
                  AddrRange(1, 0)), // Create an empty range if disabled
+      _sevEnabled(p.sev_enabled),
+      _sevEsEnabled(p.sev_es_enabled),
+      _sevSnpEnabled(p.sev_snp_enabled),
+      _sevPrivateStart(p.sev_private_start),
+      _sevPrivateEnd(p.sev_private_end),
+      _sevCBitMask(p.sev_c_bit_mask),
+      _sevDefaultAsid(p.sev_default_asid),
+      _sevMemoryLatency(p.sev_memory_latency),
+      _sevRmpLatency(p.sev_rmp_latency),
+      _sevVmexitLatency(p.sev_vmexit_latency),
       redirectPaths(p.redirect_paths)
 {
     panic_if(!workload, "No workload set for system %s "
             "(could use StubWorkload?).", name());
+    fatal_if(_sevEnabled && _sevPrivateEnd <= _sevPrivateStart,
+             "SEV requires sev_private_end > sev_private_start");
+    fatal_if(_sevSnpEnabled && !_sevEnabled,
+             "SEV-SNP cannot be enabled when SEV is disabled");
+    fatal_if(_sevEsEnabled && !_sevEnabled,
+             "SEV-ES cannot be enabled when SEV is disabled");
+    fatal_if(_sevEnabled && _sevDefaultAsid == 0,
+             "SEV guest ASID 0 is reserved for the hypervisor/shared state");
     workload->setSystem(this);
 
     // add self to global system list
@@ -219,6 +237,81 @@ System::~System()
 {
     for (uint32_t j = 0; j < numWorkIds; j++)
         delete workItemStats[j];
+}
+
+namespace
+{
+
+constexpr Addr SevPageMask = ~Addr(0xfff);
+
+inline Addr
+sevPage(Addr addr)
+{
+    return addr & SevPageMask;
+}
+
+} // anonymous namespace
+
+const System::SevRmpEntry *
+System::lookupSevRmp(Addr spa) const
+{
+    const auto it = _sevRmp.find(sevPage(spa));
+    return it == _sevRmp.end() ? nullptr : &it->second;
+}
+
+bool
+System::updateSevRmp(Addr spa, Addr gpa, uint32_t asid, bool validated,
+                     uint8_t page_type, bool immutable, bool writable)
+{
+    const Addr spa_page = sevPage(spa);
+    const Addr gpa_page = sevPage(gpa);
+    if (!sevSnpEnabled() || !isSevPrivateAddr(spa_page) || asid == 0)
+        return false;
+
+    auto it = _sevRmp.find(spa_page);
+    if (it != _sevRmp.end() && it->second.immutable)
+        return false;
+
+    SevRmpEntry entry;
+    entry.gpa = gpa_page;
+    entry.asid = asid;
+    entry.pageType = page_type;
+    entry.assigned = true;
+    entry.validated = validated;
+    entry.immutable = immutable;
+    entry.writable = writable;
+    _sevRmp[spa_page] = entry;
+    return true;
+}
+
+bool
+System::pvalidateSevPage(Addr spa, Addr gpa, uint32_t asid, bool validate)
+{
+    auto it = _sevRmp.find(sevPage(spa));
+    if (!sevSnpEnabled() || it == _sevRmp.end())
+        return false;
+
+    SevRmpEntry &entry = it->second;
+    if (!entry.assigned || entry.asid != asid ||
+        entry.gpa != sevPage(gpa)) {
+        return false;
+    }
+
+    entry.validated = validate;
+    return true;
+}
+
+bool
+System::removeSevRmp(Addr spa, uint32_t asid)
+{
+    auto it = _sevRmp.find(sevPage(spa));
+    if (!sevSnpEnabled() || it == _sevRmp.end() ||
+        it->second.immutable || it->second.asid != asid) {
+        return false;
+    }
+
+    _sevRmp.erase(it);
+    return true;
 }
 
 Port &
@@ -348,6 +441,20 @@ System::serialize(CheckpointOut &cp) const
         paramOut(cp, csprintf("quiesceEndTick_%d", id), when);
     }
 
+    paramOut(cp, "sevRmpSize", _sevRmp.size());
+    uint64_t rmp_index = 0;
+    for (const auto &[spa, entry] : _sevRmp) {
+        const std::string prefix = csprintf("sevRmp%llu", rmp_index++);
+        paramOut(cp, prefix + ".spa", spa);
+        paramOut(cp, prefix + ".gpa", entry.gpa);
+        paramOut(cp, prefix + ".asid", entry.asid);
+        paramOut(cp, prefix + ".pageType", entry.pageType);
+        paramOut(cp, prefix + ".assigned", entry.assigned);
+        paramOut(cp, prefix + ".validated", entry.validated);
+        paramOut(cp, prefix + ".immutable", entry.immutable);
+        paramOut(cp, prefix + ".writable", entry.writable);
+    }
+
     // also serialize the memories in the system
     physmem.serializeSection(cp, "physmem");
 }
@@ -364,6 +471,25 @@ System::unserialize(CheckpointIn &cp)
             continue;
         }
         t.context->getCpuPtr()->schedule(t.resumeEvent, when);
+    }
+
+    uint64_t rmp_size = 0;
+    _sevRmp.clear();
+    if (optParamIn(cp, "sevRmpSize", rmp_size)) {
+        for (uint64_t i = 0; i < rmp_size; ++i) {
+            const std::string prefix = csprintf("sevRmp%llu", i);
+            Addr spa;
+            SevRmpEntry entry;
+            paramIn(cp, prefix + ".spa", spa);
+            paramIn(cp, prefix + ".gpa", entry.gpa);
+            paramIn(cp, prefix + ".asid", entry.asid);
+            paramIn(cp, prefix + ".pageType", entry.pageType);
+            paramIn(cp, prefix + ".assigned", entry.assigned);
+            paramIn(cp, prefix + ".validated", entry.validated);
+            paramIn(cp, prefix + ".immutable", entry.immutable);
+            paramIn(cp, prefix + ".writable", entry.writable);
+            _sevRmp[sevPage(spa)] = entry;
+        }
     }
 
     // also unserialize the memories in the system

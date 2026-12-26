@@ -81,6 +81,11 @@
 #define M5OP_WORKLOAD           0x70
 
 #define M5OP_HYPERCALL          0x71
+#define M5OP_SEV_ACTIVATE       0x72
+#define M5OP_SEV_DEACTIVATE     0x73
+#define M5OP_SNP_RMPUPDATE      0x74
+#define M5OP_SNP_PVALIDATE      0x75
+#define M5OP_SNP_RMPREMOVE      0x76
 
 #define M5OP_FOREACH                                            \
     M5OP(m5_arm, M5OP_ARM)                                      \
@@ -110,6 +115,11 @@
     M5OP(m5_dist_toggle_sync, M5OP_DIST_TOGGLE_SYNC)            \
     M5OP(m5_workload, M5OP_WORKLOAD)                            \
     M5OP(m5_hypercall, M5OP_HYPERCALL)                          \
+    M5OP(m5_sev_activate, M5OP_SEV_ACTIVATE)                    \
+    M5OP(m5_sev_deactivate, M5OP_SEV_DEACTIVATE)                \
+    M5OP(m5_snp_rmpupdate, M5OP_SNP_RMPUPDATE)                  \
+    M5OP(m5_snp_pvalidate, M5OP_SNP_PVALIDATE)                  \
+    M5OP(m5_snp_rmpremove, M5OP_SNP_RMPREMOVE)                  \
 
 #define M5OP_MERGE_TOKENS_I(a, b) a##b
 #define M5OP_MERGE_TOKENS(a, b) M5OP_MERGE_TOKENS_I(a, b)

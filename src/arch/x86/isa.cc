@@ -41,6 +41,7 @@
 #include "debug/X86.hh"
 #include "params/X86ISA.hh"
 #include "sim/serialize.hh"
+#include "sim/system.hh"
 
 namespace gem5
 {
@@ -217,6 +218,68 @@ ISA::copyRegsFrom(ThreadContext *src)
         tc->setReg(id, src->getReg(id));
     copyMiscRegs(src, tc);
     tc->pcState(src->pcState());
+}
+
+void
+ISA::sevActivate(ThreadContext *tc, uint32_t asid, Addr vmsa_gpa,
+                 bool sev_es, bool sev_snp)
+{
+    System *system = tc->getSystemPtr();
+    if (!system->sevEnabled())
+        return;
+
+    if (asid == 0)
+        asid = system->sevDefaultAsid();
+
+    panic_if(sev_es && !system->sevEsEnabled(),
+             "Guest requested SEV-ES but the System has it disabled");
+    panic_if(sev_snp && !system->sevSnpEnabled(),
+             "Guest requested SEV-SNP but the System has it disabled");
+
+    tc->setMiscRegNoEffect(misc_reg::SevAsid, asid);
+    tc->setMiscRegNoEffect(misc_reg::SevEsEnabled, sev_es);
+    tc->setMiscRegNoEffect(misc_reg::SevSnpEnabled, sev_snp);
+    tc->setMiscRegNoEffect(misc_reg::SevVmsaGpa, vmsa_gpa);
+    tc->setMiscRegNoEffect(misc_reg::SevActive, 1);
+
+    // Changing an ASID or encryption context invalidates cached translations.
+    tc->getMMUPtr()->flushAll();
+}
+
+void
+ISA::sevDeactivate(ThreadContext *tc)
+{
+    if (!tc->readMiscRegNoEffect(misc_reg::SevActive))
+        return;
+
+    System *system = tc->getSystemPtr();
+    if (tc->readMiscRegNoEffect(misc_reg::SevEsEnabled)) {
+        tc->getCpuPtr()->accountSevVmexit(system->sevVmexitLatency());
+    }
+
+    tc->setMiscRegNoEffect(misc_reg::SevActive, 0);
+    tc->setMiscRegNoEffect(misc_reg::SevAsid, 0);
+    tc->setMiscRegNoEffect(misc_reg::SevEsEnabled, 0);
+    tc->setMiscRegNoEffect(misc_reg::SevSnpEnabled, 0);
+    tc->setMiscRegNoEffect(misc_reg::SevVmsaGpa, 0);
+    tc->getMMUPtr()->flushAll();
+}
+
+bool
+ISA::handleSevAsyncExit(ThreadContext *tc)
+{
+    if (!tc->readMiscRegNoEffect(misc_reg::SevActive) ||
+        !tc->readMiscRegNoEffect(misc_reg::SevEsEnabled)) {
+        return false;
+    }
+
+    System *system = tc->getSystemPtr();
+    // The single-guest FS model has no distinct host register file. Charge
+    // the encrypted VMSA save/restore transition while retaining the guest
+    // registers and active context so gem5 can deliver the guest interrupt.
+    // A future AMD-V/VMCB model can expose a separate scrubbed host context.
+    tc->getCpuPtr()->accountSevVmexit(system->sevVmexitLatency());
+    return true;
 }
 
 RegVal

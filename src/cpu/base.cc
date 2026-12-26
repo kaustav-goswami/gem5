@@ -438,13 +438,36 @@ BaseCPUStats::BaseCPUStats(statistics::Group *parent)
       ADD_STAT(numWorkItemsStarted, statistics::units::Count::get(),
                "Number of work items this cpu started"),
       ADD_STAT(numWorkItemsCompleted, statistics::units::Count::get(),
-               "Number of work items this cpu completed")
+               "Number of work items this cpu completed"),
+      ADD_STAT(sevStallCycles, statistics::units::Cycle::get(),
+               "Modeled AMD SEV memory/RMP stall cycles"),
+      ADD_STAT(sevStallEvents, statistics::units::Count::get(),
+               "Modeled AMD SEV memory/RMP stall events"),
+      ADD_STAT(sevVmexitCycles, statistics::units::Cycle::get(),
+               "Modeled AMD SEV-ES encrypted-state exit cycles"),
+      ADD_STAT(sevVmexitEvents, statistics::units::Count::get(),
+               "Modeled AMD SEV-ES encrypted-state exit events")
 {
     cpi.precision(6);
     cpi = numCycles / numInsts;
 
     ipc.precision(6);
     ipc = numInsts / numCycles;
+}
+
+void
+BaseCPU::accountSevStall(Cycles cycles)
+{
+    baseStats.sevStallEvents++;
+    baseStats.sevStallCycles += cycles;
+}
+
+void
+BaseCPU::accountSevVmexit(Cycles cycles)
+{
+    baseStats.sevVmexitEvents++;
+    baseStats.sevVmexitCycles += cycles;
+    accountSevStall(cycles);
 }
 
 void

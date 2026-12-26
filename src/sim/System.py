@@ -164,3 +164,37 @@ class System(SimObject):
         "Base of the 64KiB PA range used for "
         "memory-mapped m5ops. Set to 0 to disable.",
     )
+
+    # AMD Secure Encrypted Virtualization model.  This is deliberately an
+    # architectural/timing model rather than a cryptographic implementation.
+    # The private range represents guest-private DRAM in the current
+    # single-confidential-guest model.  Setting sev_enabled to False preserves
+    # baseline behavior.
+    sev_enabled = Param.Bool(False, "Enable AMD SEV memory isolation")
+    sev_es_enabled = Param.Bool(
+        False, "Enable SEV-ES encrypted register-state modeling"
+    )
+    sev_snp_enabled = Param.Bool(
+        False, "Enable SEV-SNP Reverse Map Table integrity checks"
+    )
+    sev_private_start = Param.Addr(
+        0, "Start of the SEV guest-private physical-memory range"
+    )
+    sev_private_end = Param.Addr(
+        0, "End (exclusive) of the SEV guest-private physical-memory range"
+    )
+    sev_c_bit_mask = Param.UInt64(
+        0, "Modeled page-table C-bit mask (metadata only in the FS model)"
+    )
+    sev_default_asid = Param.UInt32(
+        1, "Default confidential-guest address-space identifier"
+    )
+    sev_memory_latency = Param.Cycles(
+        8, "Modeled encrypt/decrypt latency per private-memory access"
+    )
+    sev_rmp_latency = Param.Cycles(
+        12, "Modeled latency for an uncached SNP RMP lookup"
+    )
+    sev_vmexit_latency = Param.Cycles(
+        250, "Modeled SEV-ES encrypted-state save/VMEXIT latency"
+    )

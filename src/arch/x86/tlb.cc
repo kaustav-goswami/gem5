@@ -40,6 +40,7 @@
 #include <cstring>
 #include <memory>
 
+#include "arch/generic/isa.hh"
 #include "arch/x86/faults.hh"
 #include "arch/x86/insts/microldstop.hh"
 #include "arch/x86/pagetable_walker.hh"
@@ -48,6 +49,7 @@
 #include "arch/x86/regs/msr.hh"
 #include "arch/x86/x86_traits.hh"
 #include "base/trace.hh"
+#include "cpu/base.hh"
 #include "cpu/thread_context.hh"
 #include "debug/TLB.hh"
 #include "mem/packet_access.hh"
@@ -56,6 +58,7 @@
 #include "sim/full_system.hh"
 #include "sim/process.hh"
 #include "sim/pseudo_inst.hh"
+#include "sim/system.hh"
 
 namespace gem5
 {
@@ -152,6 +155,7 @@ TLB::flushAll()
             freeList.push_back(&tlb[i]);
         }
     }
+    sevRmpCache.clear();
 }
 
 void
@@ -171,6 +175,10 @@ TLB::flushNonGlobal()
             freeList.push_back(&tlb[i]);
         }
     }
+    // The RMP metadata-cache is keyed by SPA and is only a miss-latency
+    // accelerator; drop it whenever the TLB is partially invalidated so a
+    // later context does not inherit unpaid miss accounting.
+    sevRmpCache.clear();
 }
 
 void
@@ -519,6 +527,10 @@ TLB::translate(const RequestPtr &req,
         req->setPaddr(vaddr);
     }
 
+    Fault sev_fault = sevAccessCheck(tc, mode, vaddr, req->getPaddr());
+    if (sev_fault != NoFault)
+        return sev_fault;
+
     return finalizePhysical(req, tc, mode);
 }
 
@@ -568,6 +580,89 @@ TLB::translateFunctional(const RequestPtr &req, ThreadContext *tc,
     }
     DPRINTF(TLB, "Translated (functional) %#x -> %#x.\n", vaddr, paddr);
     req->setPaddr(paddr);
+    return sevAccessCheck(tc, mode, vaddr, paddr);
+}
+
+Fault
+TLB::sevAccessCheck(ThreadContext *tc, BaseMMU::Mode mode,
+                    Addr vaddr, Addr paddr)
+{
+    System *system = tc->getSystemPtr();
+    if (!system->sevEnabled())
+        return NoFault;
+
+    const bool sev_active =
+        tc->readMiscRegNoEffect(misc_reg::SevActive) != 0;
+    if (!system->isSevPrivateAddr(paddr)) {
+        if (sev_active)
+            stats.sevSharedAccesses++;
+        return NoFault;
+    }
+
+    stats.sevPrivateAccesses++;
+    if (!sev_active) {
+        stats.sevRmpViolations++;
+        return std::make_shared<PageFault>(
+            vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+    }
+
+    const Cycles encryption_latency = system->sevMemoryLatency();
+    tc->getCpuPtr()->accountSevStall(encryption_latency);
+    stats.sevEncryptionCycles += encryption_latency;
+
+    const bool snp_active =
+        tc->readMiscRegNoEffect(misc_reg::SevSnpEnabled) != 0;
+    if (!system->sevSnpEnabled() || !snp_active)
+        return NoFault;
+
+    stats.sevRmpChecks++;
+    const Addr spa_page = paddr & ~Addr(0xfff);
+    if (sevRmpCache.find(spa_page) == sevRmpCache.end()) {
+        if (sevRmpCache.size() >= SevRmpCacheEntries)
+            sevRmpCache.clear();
+        sevRmpCache.insert(spa_page);
+        stats.sevRmpMisses++;
+        const Cycles rmp_latency = system->sevRmpLatency();
+        tc->getCpuPtr()->accountSevStall(rmp_latency);
+        stats.sevRmpCycles += rmp_latency;
+    }
+
+    const System::SevRmpEntry *entry = system->lookupSevRmp(spa_page);
+    if (!entry || !entry->assigned) {
+        stats.sevUnvalidatedFaults++;
+        return std::make_shared<PageFault>(
+            vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+    }
+
+    const uint32_t asid =
+        tc->readMiscRegNoEffect(misc_reg::SevAsid);
+    if (entry->asid != asid) {
+        stats.sevRmpViolations++;
+        return std::make_shared<PageFault>(
+            vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+    }
+
+    // Until AMD-V nested paging is implemented this model uses GPA == SPA.
+    // Retaining the explicit GPA field still detects malicious/synthetic
+    // remaps made through RMPUPDATE and is ready for a future NPT walker.
+    if (entry->gpa != spa_page) {
+        stats.sevRmpAliasFaults++;
+        return std::make_shared<PageFault>(
+            vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+    }
+
+    if (!entry->validated) {
+        stats.sevUnvalidatedFaults++;
+        return std::make_shared<PageFault>(
+            vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+    }
+
+    if (mode == BaseMMU::Write && !entry->writable) {
+        stats.sevRmpViolations++;
+        return std::make_shared<PageFault>(
+            vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+    }
+
     return NoFault;
 }
 
@@ -608,7 +703,25 @@ TLB::TlbStats::TlbStats(statistics::Group *parent)
       ADD_STAT(wrMisses, statistics::units::Count::get(),
                "TLB misses on write requests"),
       ADD_STAT(exMisses, statistics::units::Count::get(),
-               "TLB misses on execute (instr) requests")
+               "TLB misses on execute (instr) requests"),
+      ADD_STAT(sevPrivateAccesses, statistics::units::Count::get(),
+               "SEV accesses to guest-private memory"),
+      ADD_STAT(sevSharedAccesses, statistics::units::Count::get(),
+               "SEV guest accesses to shared/non-private memory"),
+      ADD_STAT(sevRmpChecks, statistics::units::Count::get(),
+               "SEV-SNP Reverse Map Table checks"),
+      ADD_STAT(sevRmpMisses, statistics::units::Count::get(),
+               "SEV-SNP modeled RMP metadata-cache misses"),
+      ADD_STAT(sevRmpViolations, statistics::units::Count::get(),
+               "SEV/SNP ownership or permission violations"),
+      ADD_STAT(sevRmpAliasFaults, statistics::units::Count::get(),
+               "SEV-SNP GPA-to-SPA remapping violations"),
+      ADD_STAT(sevUnvalidatedFaults, statistics::units::Count::get(),
+               "SEV-SNP accesses to unassigned/unvalidated pages"),
+      ADD_STAT(sevEncryptionCycles, statistics::units::Cycle::get(),
+               "Modeled SEV private-memory encryption cycles"),
+      ADD_STAT(sevRmpCycles, statistics::units::Cycle::get(),
+               "Modeled SEV-SNP RMP lookup cycles")
 {
 }
 
