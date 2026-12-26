@@ -88,6 +88,13 @@ class ISA : public BaseISA
 
     void copyRegsFrom(ThreadContext *src) override;
 
+    void tdxEnter(ThreadContext *tc) override;
+    void tdxExit(ThreadContext *tc) override;
+    void tdxVmcall(ThreadContext *tc, uint64_t kind) override;
+    void tdxMapGpa(ThreadContext *tc, Addr vaddr, uint64_t size,
+                   bool shared) override;
+    void tdxAsyncExit(ThreadContext *tc) override;
+
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;
 

@@ -408,6 +408,11 @@ enum : RegIndex
     XcrBase,
     Xcr0 = XcrBase,
 
+    // Intel TDX model state. TdxActive is non-zero while the thread runs as a
+    // trust domain; TdxResumeTick is when an asynchronous TD exit completes.
+    TdxActive,
+    TdxResumeTick,
+
     NumRegs
 };
 

@@ -114,6 +114,11 @@ void m5Syscall(ThreadContext *tc);
 void togglesync(ThreadContext *tc);
 void triggerWorkloadEvent(ThreadContext *tc);
 void m5Hypercall(ThreadContext *tc, uint64_t hypercall_id);
+void m5TdxEnter(ThreadContext *tc);
+void m5TdxExit(ThreadContext *tc);
+void m5TdxVmcall(ThreadContext *tc, uint64_t kind);
+void m5TdxMapGpa(ThreadContext *tc, uint64_t vaddr, uint64_t size,
+                 uint64_t shared);
 
 /**
  * Execute a decoded M5 pseudo instruction
@@ -252,6 +257,22 @@ pseudoInstWork(ThreadContext *tc, uint8_t func, uint64_t &result)
 
       case M5OP_HYPERCALL:
         invokeSimcall<ABI>(tc, m5Hypercall);
+        return true;
+
+      case M5OP_TDX_ENTER:
+        invokeSimcall<ABI>(tc, m5TdxEnter);
+        return true;
+
+      case M5OP_TDX_EXIT:
+        invokeSimcall<ABI>(tc, m5TdxExit);
+        return true;
+
+      case M5OP_TDX_VMCALL:
+        invokeSimcall<ABI>(tc, m5TdxVmcall);
+        return true;
+
+      case M5OP_TDX_MAP_GPA:
+        invokeSimcall<ABI>(tc, m5TdxMapGpa);
         return true;
       default:
         warn("Unhandled m5 op: %#x\n", func);

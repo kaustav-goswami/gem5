@@ -183,10 +183,23 @@ System::System(const Params &p)
       _m5opRange(p.m5ops_base ?
                  RangeSize(p.m5ops_base, 0x10000) :
                  AddrRange(1, 0)), // Create an empty range if disabled
+      _tdxEnabled(p.tdx_enabled),
+      _tdxAlwaysOn(p.tdx_always_on),
+      _tdxPrivateStart(p.tdx_private_start),
+      _tdxPrivateEnd(p.tdx_private_end),
+      _tdxAcceptLatency(p.tdx_accept_latency),
+      _tdxSeptWalkLatency(p.tdx_sept_walk_latency),
+      _tdxVmcallLatency(p.tdx_vmcall_latency),
+      _tdxVeExitLatency(p.tdx_ve_exit_latency),
+      _tdxAsyncExitLatency(p.tdx_async_exit_latency),
+      _vmExitLatency(p.vm_exit_latency),
       redirectPaths(p.redirect_paths)
 {
     panic_if(!workload, "No workload set for system %s "
             "(could use StubWorkload?).", name());
+    fatal_if(_tdxEnabled && !_tdxAlwaysOn &&
+             _tdxPrivateEnd <= _tdxPrivateStart,
+             "TDX without tdx_always_on needs a non-empty private range");
     workload->setSystem(this);
 
     // add self to global system list
@@ -219,6 +232,54 @@ System::~System()
 {
     for (uint32_t j = 0; j < numWorkIds; j++)
         delete workItemStats[j];
+}
+
+namespace
+{
+
+constexpr Addr
+tdxPage(Addr addr)
+{
+    return addr & ~Addr(0xfff);
+}
+
+} // anonymous namespace
+
+bool
+System::isTdxPrivate(Addr paddr) const
+{
+    if (!_tdxEnabled)
+        return false;
+    if (_tdxPrivateEnd &&
+        (paddr < _tdxPrivateStart || paddr >= _tdxPrivateEnd)) {
+        return false;
+    }
+    const auto it = _tdxPages.find(tdxPage(paddr));
+    return it == _tdxPages.end() || !it->second.shared;
+}
+
+bool
+System::tdxIsAccepted(Addr paddr) const
+{
+    const auto it = _tdxPages.find(tdxPage(paddr));
+    return it != _tdxPages.end() && it->second.accepted;
+}
+
+bool
+System::tdxAccept(Addr paddr)
+{
+    TdxPage &page = _tdxPages[tdxPage(paddr)];
+    const bool first = !page.accepted;
+    page.accepted = true;
+    return first;
+}
+
+void
+System::tdxSetShared(Addr paddr, bool shared)
+{
+    TdxPage &page = _tdxPages[tdxPage(paddr)];
+    page.shared = shared;
+    page.accepted = false;
 }
 
 Port &
@@ -348,6 +409,15 @@ System::serialize(CheckpointOut &cp) const
         paramOut(cp, csprintf("quiesceEndTick_%d", id), when);
     }
 
+    std::vector<Addr> tdx_addrs;
+    std::vector<int> tdx_flags;
+    for (const auto &[addr, page] : _tdxPages) {
+        tdx_addrs.push_back(addr);
+        tdx_flags.push_back((page.accepted ? 1 : 0) | (page.shared ? 2 : 0));
+    }
+    SERIALIZE_CONTAINER(tdx_addrs);
+    SERIALIZE_CONTAINER(tdx_flags);
+
     // also serialize the memories in the system
     physmem.serializeSection(cp, "physmem");
 }
@@ -364,6 +434,18 @@ System::unserialize(CheckpointIn &cp)
             continue;
         }
         t.context->getCpuPtr()->schedule(t.resumeEvent, when);
+    }
+
+    std::vector<Addr> tdx_addrs;
+    std::vector<int> tdx_flags;
+    if (cp.entryExists(Serializable::currentSection(), "tdx_addrs")) {
+        UNSERIALIZE_CONTAINER(tdx_addrs);
+        UNSERIALIZE_CONTAINER(tdx_flags);
+    }
+    _tdxPages.clear();
+    for (size_t i = 0; i < tdx_addrs.size(); i++) {
+        _tdxPages[tdx_addrs[i]] =
+            {(tdx_flags[i] & 1) != 0, (tdx_flags[i] & 2) != 0};
     }
 
     // also unserialize the memories in the system

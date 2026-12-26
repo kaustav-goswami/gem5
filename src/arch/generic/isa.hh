@@ -90,6 +90,17 @@ class BaseISA : public SimObject
 
     virtual void resetThread() { panic("Thread reset not implemented."); }
 
+    /**
+     * Intel TDX model hooks. ISAs without the model keep these no-ops.
+     * tdxAsyncExit is called by the CPU before it delivers an interrupt.
+     */
+    virtual void tdxEnter(ThreadContext *tc) {}
+    virtual void tdxExit(ThreadContext *tc) {}
+    virtual void tdxVmcall(ThreadContext *tc, uint64_t kind) {}
+    virtual void tdxMapGpa(ThreadContext *tc, Addr vaddr, uint64_t size,
+                           bool shared) {}
+    virtual void tdxAsyncExit(ThreadContext *tc) {}
+
     const RegClasses &regClasses() const { return _regClasses; }
     const std::string &getIsaName() const { return isaName; }
 

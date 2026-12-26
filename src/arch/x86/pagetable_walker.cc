@@ -663,8 +663,9 @@ Walker::WalkerState::recvPacket(PacketPtr pkt)
             Fault fault = walker->tlb->translate(req, tc, NULL, mode,
                                                  delayedResponse, true);
             assert(!delayedResponse);
-            // Let the CPU continue.
-            translation->finish(fault, req, tc, mode);
+            // Let the CPU continue. This was a TLB miss.
+            walker->tlb->completeTiming(fault, req, tc, translation, mode,
+                                        true);
         } else {
             // There was a fault during the walk. Let the CPU know.
             translation->finish(timingFault, req, tc, mode);

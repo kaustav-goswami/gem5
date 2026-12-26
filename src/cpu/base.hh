@@ -243,6 +243,15 @@ class BaseCPU : public ClockedObject
 
     inline void workItemBegin() { baseStats.numWorkItemsStarted++; }
     inline void workItemEnd() { baseStats.numWorkItemsCompleted++; }
+
+    /** Intel TDX model: record one modeled TD (or VM) exit. */
+    void accountTdxExit(Tick latency);
+
+    /**
+     * Called after a model-delayed translation completes, so that a CPU
+     * which stopped ticking while it waited can start again.
+     */
+    virtual void translationResumed() {}
     // @todo remove me after debugging with legion done
     Tick instCount() { return instCnt; }
 
@@ -702,6 +711,8 @@ class BaseCPU : public ClockedObject
         statistics::Formula ipc;
         statistics::Scalar numWorkItemsStarted;
         statistics::Scalar numWorkItemsCompleted;
+        statistics::Scalar tdxExits;
+        statistics::Scalar tdxExitTicks;
     } baseStats;
 
   private:

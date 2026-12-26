@@ -67,6 +67,18 @@ void m5_panic(void);
 void m5_work_begin(uint64_t workid, uint64_t threadid);
 void m5_work_end(uint64_t workid, uint64_t threadid);
 void m5_hypercall(uint64_t hypercall_id);
+
+/*
+ * Intel TDX model operations (see README-TDX.md).
+ *
+ * vmcall kind: 0 = direct TDCALL[TDG.VP.VMCALL], 1 = through the #VE handler.
+ * map_gpa converts the pages covering [vaddr, vaddr + size) to shared
+ * (shared != 0) or back to private.
+ */
+void m5_tdx_enter(void);
+void m5_tdx_exit(void);
+void m5_tdx_vmcall(uint64_t kind);
+void m5_tdx_map_gpa(uint64_t vaddr, uint64_t size, uint64_t shared);
 /*
  * Send a very generic poke to the workload so it can do something. It's up to
  * the workload to know what information to look for to interpret an event,

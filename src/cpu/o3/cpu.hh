@@ -523,6 +523,13 @@ class CPU : public BaseCPU
 
     virtual void wakeup(ThreadID tid) override;
 
+    void
+    translationResumed() override
+    {
+        if (_status == Running)
+            wakeCPU();
+    }
+
     /** Gets a free thread id. Use if thread ids change across system. */
     ThreadID getFreeTid();
 

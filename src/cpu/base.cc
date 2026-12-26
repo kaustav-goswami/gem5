@@ -438,13 +438,24 @@ BaseCPUStats::BaseCPUStats(statistics::Group *parent)
       ADD_STAT(numWorkItemsStarted, statistics::units::Count::get(),
                "Number of work items this cpu started"),
       ADD_STAT(numWorkItemsCompleted, statistics::units::Count::get(),
-               "Number of work items this cpu completed")
+               "Number of work items this cpu completed"),
+      ADD_STAT(tdxExits, statistics::units::Count::get(),
+               "TDX model: hypercall and asynchronous exits"),
+      ADD_STAT(tdxExitTicks, statistics::units::Tick::get(),
+               "TDX model: total modeled exit latency")
 {
     cpi.precision(6);
     cpi = numCycles / numInsts;
 
     ipc.precision(6);
     ipc = numInsts / numCycles;
+}
+
+void
+BaseCPU::accountTdxExit(Tick latency)
+{
+    baseStats.tdxExits++;
+    baseStats.tdxExitTicks += latency;
 }
 
 void

@@ -28,6 +28,7 @@
 
 #include "arch/x86/isa.hh"
 
+#include "arch/generic/mmu.hh"
 #include "arch/x86/decoder.hh"
 #include "arch/x86/mmu.hh"
 #include "arch/x86/regs/ccr.hh"
@@ -35,12 +36,16 @@
 #include "arch/x86/regs/int.hh"
 #include "arch/x86/regs/misc.hh"
 #include "base/compiler.hh"
+#include "base/intmath.hh"
+#include "base/logging.hh"
 #include "cpu/base.hh"
 #include "cpu/thread_context.hh"
 #include "debug/MatRegs.hh"
 #include "debug/X86.hh"
+#include "mem/request.hh"
 #include "params/X86ISA.hh"
 #include "sim/serialize.hh"
+#include "sim/system.hh"
 
 namespace gem5
 {
@@ -217,6 +222,92 @@ ISA::copyRegsFrom(ThreadContext *src)
         tc->setReg(id, src->getReg(id));
     copyMiscRegs(src, tc);
     tc->pcState(src->pcState());
+}
+
+namespace
+{
+
+/** Whether this thread's accesses and exits are those of a trust domain. */
+bool
+inTrustDomain(ThreadContext *tc)
+{
+    System *system = tc->getSystemPtr();
+    return system->tdxEnabled() &&
+        (system->tdxAlwaysOn() ||
+         tc->readMiscRegNoEffect(misc_reg::TdxActive));
+}
+
+} // anonymous namespace
+
+void
+ISA::tdxEnter(ThreadContext *tc)
+{
+    if (!tc->getSystemPtr()->tdxEnabled())
+        return;
+    tc->setMiscRegNoEffect(misc_reg::TdxActive, 1);
+    tc->getMMUPtr()->flushAll();
+}
+
+void
+ISA::tdxExit(ThreadContext *tc)
+{
+    if (!tc->getSystemPtr()->tdxEnabled())
+        return;
+    tc->setMiscRegNoEffect(misc_reg::TdxActive, 0);
+    tc->getMMUPtr()->flushAll();
+}
+
+void
+ISA::tdxVmcall(ThreadContext *tc, uint64_t kind)
+{
+    System *system = tc->getSystemPtr();
+    // Outside a TD (including every run with TDX disabled) the same call
+    // costs an ordinary VM exit, so one binary gives both measurements.
+    Tick latency = system->vmExitLatency();
+    if (inTrustDomain(tc)) {
+        latency = kind == 1 ? system->tdxVeExitLatency()
+                            : system->tdxVmcallLatency();
+    }
+    tc->getCpuPtr()->accountTdxExit(latency);
+    if (latency)
+        tc->quiesceTick(curTick() + latency);
+}
+
+void
+ISA::tdxMapGpa(ThreadContext *tc, Addr vaddr, uint64_t size, bool shared)
+{
+    System *system = tc->getSystemPtr();
+    if (system->tdxEnabled()) {
+        const Addr page = 4096;
+        for (Addr va = roundDown(vaddr, page); va < vaddr + size;
+             va += page) {
+            auto req = std::make_shared<Request>(
+                va, 8, 0, Request::funcRequestorId, 0, tc->contextId());
+            Fault fault = tc->getMMUPtr()->translateFunctional(
+                req, tc, BaseMMU::Read);
+            if (fault != NoFault) {
+                warn("TDX MapGPA: no translation for %#x, stopping.\n", va);
+                break;
+            }
+            system->tdxSetShared(req->getPaddr(), shared);
+        }
+        for (auto *other : system->threads)
+            other->getMMUPtr()->flushAll();
+    }
+    // MapGPA is itself a hypercall.
+    tdxVmcall(tc, 0);
+}
+
+void
+ISA::tdxAsyncExit(ThreadContext *tc)
+{
+    if (!inTrustDomain(tc))
+        return;
+    const Tick latency =
+        tc->getSystemPtr()->tdxAsyncExitLatency();
+    // The TLB holds translations until this tick (see TLB::completeTiming).
+    tc->setMiscRegNoEffect(misc_reg::TdxResumeTick, curTick() + latency);
+    tc->getCpuPtr()->accountTdxExit(latency);
 }
 
 RegVal

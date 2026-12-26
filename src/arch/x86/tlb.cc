@@ -37,9 +37,11 @@
 
 #include "arch/x86/tlb.hh"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 
+#include "arch/generic/isa.hh"
 #include "arch/x86/faults.hh"
 #include "arch/x86/insts/microldstop.hh"
 #include "arch/x86/pagetable_walker.hh"
@@ -48,6 +50,7 @@
 #include "arch/x86/regs/msr.hh"
 #include "arch/x86/x86_traits.hh"
 #include "base/trace.hh"
+#include "cpu/base.hh"
 #include "cpu/thread_context.hh"
 #include "debug/TLB.hh"
 #include "mem/packet_access.hh"
@@ -56,6 +59,7 @@
 #include "sim/full_system.hh"
 #include "sim/process.hh"
 #include "sim/pseudo_inst.hh"
+#include "sim/system.hh"
 
 namespace gem5
 {
@@ -328,6 +332,8 @@ TLB::translate(const RequestPtr &req,
     bool storeCheck = flags & Request::READ_MODIFY_WRITE;
 
     delayedResponse = false;
+    tdxPendingAccept = false;
+    tdxMissed = false;
 
     // If this is true, we're dealing with a request to a non-memory address
     // space.
@@ -433,6 +439,7 @@ TLB::translate(const RequestPtr &req,
                     break;
             }
             if (!entry) {
+                tdxMissed = true;
                 DPRINTF(TLB, "Handling a TLB miss for "
                         "address %#x at pc %#x.\n",
                         vaddr, tc->pcState().instAddr());
@@ -519,7 +526,92 @@ TLB::translate(const RequestPtr &req,
         req->setPaddr(vaddr);
     }
 
+    Fault tdx_fault = tdxAccessCheck(tc, mode, vaddr, req->getPaddr());
+    if (tdx_fault != NoFault)
+        return tdx_fault;
+
     return finalizePhysical(req, tc, mode);
+}
+
+Fault
+TLB::tdxAccessCheck(ThreadContext *tc, BaseMMU::Mode mode,
+                    Addr vaddr, Addr paddr)
+{
+    System *system = tc->getSystemPtr();
+    // Devices, the local APIC and memory-mapped m5ops are not DRAM.
+    if (!system->tdxEnabled() || !system->isMemAddr(paddr))
+        return NoFault;
+
+    const bool active = system->tdxAlwaysOn() ||
+        tc->readMiscRegNoEffect(misc_reg::TdxActive);
+
+    if (!system->isTdxPrivate(paddr)) {
+        if (active)
+            stats.tdxSharedAccesses++;
+        return NoFault;
+    }
+
+    if (!active) {
+        // A page the TD has accepted belongs to it.
+        if (system->tdxIsAccepted(paddr)) {
+            stats.tdxViolations++;
+            return std::make_shared<PageFault>(
+                vaddr, true, mode, tc->getIsaPtr()->inUserMode(), false);
+        }
+        return NoFault;
+    }
+
+    stats.tdxPrivateAccesses++;
+    if (system->tdxAccept(paddr)) {
+        stats.tdxPageAccepts++;
+        tdxPendingAccept = true;
+    }
+    return NoFault;
+}
+
+void
+TLB::completeTiming(const Fault &fault, const RequestPtr &req,
+                    ThreadContext *tc, BaseMMU::Translation *translation,
+                    BaseMMU::Mode mode, bool missed)
+{
+    Tick delay = 0;
+    System *system = tc->getSystemPtr();
+    if (system->tdxEnabled()) {
+        // A TD accepts pages with TDCALLs, so the core cannot overlap them,
+        // however many first touches it has in flight.
+        if (tdxPendingAccept) {
+            tdxPendingAccept = false;
+            tdxAcceptBusyUntil =
+                std::max(tdxAcceptBusyUntil, curTick()) +
+                system->tdxAcceptLatency();
+            delay = tdxAcceptBusyUntil - curTick();
+        }
+        if (missed && (system->tdxAlwaysOn() ||
+                       tc->readMiscRegNoEffect(misc_reg::TdxActive))) {
+            stats.tdxSeptWalks++;
+            delay += system->tdxSeptWalkLatency();
+        }
+        const Tick resume =
+            tc->readMiscRegNoEffect(misc_reg::TdxResumeTick);
+        if (resume > curTick())
+            delay += resume - curTick();
+    }
+
+    if (!delay) {
+        translation->finish(fault, req, tc, mode);
+        return;
+    }
+
+    stats.tdxDelayedTranslations++;
+    stats.tdxDelayTicks += delay;
+    translation->markDelayed();
+    auto *event = new EventFunctionWrapper(
+        [fault, req, tc, translation, mode]() {
+            translation->finish(fault, req, tc, mode);
+            tc->getCpuPtr()->translationResumed();
+        },
+        name() + ".tdxDelay", true);
+    schedule(event, curTick() + delay);
 }
 
 Fault
@@ -584,7 +676,7 @@ TLB::translateTiming(const RequestPtr &req, ThreadContext *tc,
     Fault fault =
         TLB::translate(req, tc, translation, mode, delayedResponse, true);
     if (!delayedResponse)
-        translation->finish(fault, req, tc, orig_mode);
+        completeTiming(fault, req, tc, translation, orig_mode, tdxMissed);
     else
         translation->markDelayed();
 }
@@ -608,7 +700,21 @@ TLB::TlbStats::TlbStats(statistics::Group *parent)
       ADD_STAT(wrMisses, statistics::units::Count::get(),
                "TLB misses on write requests"),
       ADD_STAT(exMisses, statistics::units::Count::get(),
-               "TLB misses on execute (instr) requests")
+               "TLB misses on execute (instr) requests"),
+      ADD_STAT(tdxPrivateAccesses, statistics::units::Count::get(),
+               "TDX: translations to TD-private memory"),
+      ADD_STAT(tdxSharedAccesses, statistics::units::Count::get(),
+               "TDX: TD translations to shared memory"),
+      ADD_STAT(tdxPageAccepts, statistics::units::Count::get(),
+               "TDX: private pages accepted on first touch"),
+      ADD_STAT(tdxSeptWalks, statistics::units::Count::get(),
+               "TDX: TLB misses charged the secure-EPT walk latency"),
+      ADD_STAT(tdxViolations, statistics::units::Count::get(),
+               "TDX: non-TD accesses to TD-owned pages"),
+      ADD_STAT(tdxDelayedTranslations, statistics::units::Count::get(),
+               "TDX: timing translations the model delayed"),
+      ADD_STAT(tdxDelayTicks, statistics::units::Tick::get(),
+               "TDX: total delay added to timing translations")
 {
 }
 

@@ -42,6 +42,7 @@
 #include "cpu/simple/base.hh"
 
 #include "arch/generic/decoder.hh"
+#include "arch/generic/isa.hh"
 #include "base/cprintf.hh"
 #include "base/inifile.hh"
 #include "base/loader/symtab.hh"
@@ -312,6 +313,7 @@ BaseSimpleCPU::checkForInterrupts()
 
             t_info.fetchOffset = 0;
             interrupts[curThread]->updateIntrInfo();
+            tc->getIsaPtr()->tdxAsyncExit(tc);
             interrupt->invoke(tc);
             thread->decoder->reset();
         }

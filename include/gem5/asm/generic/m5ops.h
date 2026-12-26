@@ -82,6 +82,13 @@
 
 #define M5OP_HYPERCALL          0x71
 
+/* Intel TDX model pseudo-ops. 0x72-0x76 are left free because the SGX and
+ * SEV model branches use them. */
+#define M5OP_TDX_ENTER          0x78
+#define M5OP_TDX_EXIT           0x79
+#define M5OP_TDX_VMCALL         0x7a
+#define M5OP_TDX_MAP_GPA        0x7b
+
 #define M5OP_FOREACH                                            \
     M5OP(m5_arm, M5OP_ARM)                                      \
     M5OP(m5_quiesce, M5OP_QUIESCE)                              \
@@ -110,6 +117,10 @@
     M5OP(m5_dist_toggle_sync, M5OP_DIST_TOGGLE_SYNC)            \
     M5OP(m5_workload, M5OP_WORKLOAD)                            \
     M5OP(m5_hypercall, M5OP_HYPERCALL)                          \
+    M5OP(m5_tdx_enter, M5OP_TDX_ENTER)                          \
+    M5OP(m5_tdx_exit, M5OP_TDX_EXIT)                            \
+    M5OP(m5_tdx_vmcall, M5OP_TDX_VMCALL)                        \
+    M5OP(m5_tdx_map_gpa, M5OP_TDX_MAP_GPA)                      \
 
 #define M5OP_MERGE_TOKENS_I(a, b) a##b
 #define M5OP_MERGE_TOKENS(a, b) M5OP_MERGE_TOKENS_I(a, b)

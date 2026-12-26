@@ -91,6 +91,17 @@ namespace X86ISA
       public:
         Walker *getWalker();
 
+        /**
+         * Intel TDX model: finish a timing translation, first applying any
+         * delay the model owes it (page accept, secure-EPT walk, or the tail
+         * of an asynchronous TD exit). Without a delay this is the same as
+         * translation->finish().
+         */
+        void completeTiming(const Fault &fault, const RequestPtr &req,
+                            ThreadContext *tc,
+                            BaseMMU::Translation *translation,
+                            BaseMMU::Mode mode, bool missed);
+
         void flushAll() override;
 
         void flushNonGlobal();
@@ -119,7 +130,26 @@ namespace X86ISA
             statistics::Scalar rdMisses;
             statistics::Scalar wrMisses;
             statistics::Scalar exMisses;
+
+            // Intel TDX model.
+            statistics::Scalar tdxPrivateAccesses;
+            statistics::Scalar tdxSharedAccesses;
+            statistics::Scalar tdxPageAccepts;
+            statistics::Scalar tdxSeptWalks;
+            statistics::Scalar tdxViolations;
+            statistics::Scalar tdxDelayedTranslations;
+            statistics::Scalar tdxDelayTicks;
         } stats;
+
+        /** Set by translate() for completeTiming() to consume. */
+        bool tdxPendingAccept = false;
+        bool tdxMissed = false;
+        /** Page accepts run one at a time; this is when the last one ends. */
+        Tick tdxAcceptBusyUntil = 0;
+
+        /** Intel TDX model: ownership check on a translated address. */
+        Fault tdxAccessCheck(ThreadContext *tc, BaseMMU::Mode mode,
+                             Addr vaddr, Addr paddr);
 
         Fault translateInt(bool read, RequestPtr req, ThreadContext *tc);
 

@@ -51,6 +51,7 @@
 #include <string>
 #include <vector>
 
+#include "arch/generic/isa.hh"
 #include "base/debug.hh"
 #include "base/output.hh"
 #include "cpu/base.hh"
@@ -614,6 +615,35 @@ m5Hypercall(ThreadContext *tc, uint64_t hypercall_id)
     DPRINTF(PseudoInst, "pseudo_inst::m5Hypercall(%i)\n", hypercall_id);
     exitSimLoopWithHypercall("m5_hypercall instruction encountered", 0,
     curTick(),0, std::map<std::string, std::string>(), hypercall_id, true);
+}
+
+void
+m5TdxEnter(ThreadContext *tc)
+{
+    DPRINTF(PseudoInst, "pseudo_inst::m5TdxEnter()\n");
+    tc->getIsaPtr()->tdxEnter(tc);
+}
+
+void
+m5TdxExit(ThreadContext *tc)
+{
+    DPRINTF(PseudoInst, "pseudo_inst::m5TdxExit()\n");
+    tc->getIsaPtr()->tdxExit(tc);
+}
+
+void
+m5TdxVmcall(ThreadContext *tc, uint64_t kind)
+{
+    DPRINTF(PseudoInst, "pseudo_inst::m5TdxVmcall(%llu)\n", kind);
+    tc->getIsaPtr()->tdxVmcall(tc, kind);
+}
+
+void
+m5TdxMapGpa(ThreadContext *tc, uint64_t vaddr, uint64_t size, uint64_t shared)
+{
+    DPRINTF(PseudoInst, "pseudo_inst::m5TdxMapGpa(%#llx, %llu, %llu)\n",
+            vaddr, size, shared);
+    tc->getIsaPtr()->tdxMapGpa(tc, vaddr, size, shared != 0);
 }
 
 } // namespace pseudo_inst

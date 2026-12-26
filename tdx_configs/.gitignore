@@ -1,0 +1,3 @@
+workloads/tdx_bench
+workloads/tdx_guest_test
+__pycache__/

@@ -565,6 +565,30 @@ class System : public SimObject, public PCEventScope
      */
     const AddrRange _m5opRange;
 
+    /** Intel TDX model configuration (latencies in ticks). */
+    const bool _tdxEnabled;
+    const bool _tdxAlwaysOn;
+    const Addr _tdxPrivateStart;
+    const Addr _tdxPrivateEnd;
+    const Tick _tdxAcceptLatency;
+    const Tick _tdxSeptWalkLatency;
+    const Tick _tdxVmcallLatency;
+    const Tick _tdxVeExitLatency;
+    const Tick _tdxAsyncExitLatency;
+    const Tick _vmExitLatency;
+
+    /**
+     * Per-page TDX state, indexed by page-aligned physical address. This
+     * stands in for the PAMT and the secure EPT's pending/accepted state for
+     * a single trust domain. Pages not listed are private and unaccepted.
+     */
+    struct TdxPage
+    {
+        bool accepted = false;
+        bool shared = false;
+    };
+    std::unordered_map<Addr, TdxPage> _tdxPages;
+
   public:
     PARAMS(System);
 
@@ -576,6 +600,26 @@ class System : public SimObject, public PCEventScope
      * an invalid/empty range if disabled.
      */
     const AddrRange &m5opRange() const { return _m5opRange; }
+
+    /** @{ */
+    /** Intel TDX model. */
+    bool tdxEnabled() const { return _tdxEnabled; }
+    bool tdxAlwaysOn() const { return _tdxEnabled && _tdxAlwaysOn; }
+    Tick tdxAcceptLatency() const { return _tdxAcceptLatency; }
+    Tick tdxSeptWalkLatency() const { return _tdxSeptWalkLatency; }
+    Tick tdxVmcallLatency() const { return _tdxVmcallLatency; }
+    Tick tdxVeExitLatency() const { return _tdxVeExitLatency; }
+    Tick tdxAsyncExitLatency() const { return _tdxAsyncExitLatency; }
+    Tick vmExitLatency() const { return _vmExitLatency; }
+
+    /** Whether paddr is encrypted with the TD's key. */
+    bool isTdxPrivate(Addr paddr) const;
+    bool tdxIsAccepted(Addr paddr) const;
+    /** Accept paddr's page. Returns true if it was not accepted before. */
+    bool tdxAccept(Addr paddr);
+    /** Convert paddr's page. A page made private must be re-accepted. */
+    void tdxSetShared(Addr paddr, bool shared);
+    /** @} */
 
   public:
 

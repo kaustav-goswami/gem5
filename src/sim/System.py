@@ -164,3 +164,34 @@ class System(SimObject):
         "Base of the 64KiB PA range used for "
         "memory-mapped m5ops. Set to 0 to disable.",
     )
+
+    # Intel TDX model (see README-TDX.md). Architectural and timing only:
+    # nothing is encrypted and no TDX instructions are decoded.
+    tdx_enabled = Param.Bool(False, "Enable the Intel TDX model")
+    tdx_always_on = Param.Bool(
+        False, "Treat every thread as part of one trust domain"
+    )
+    tdx_private_start = Param.Addr(0, "Start of TD-private physical memory")
+    tdx_private_end = Param.Addr(
+        0,
+        "End (exclusive) of TD-private memory. 0 means all memory, which "
+        "requires tdx_always_on",
+    )
+    tdx_accept_latency = Param.Latency(
+        "1657ns", "Cost of accepting a 4KiB private page on first touch"
+    )
+    tdx_sept_walk_latency = Param.Latency(
+        "0ns", "Extra cost of a TLB miss in a TD (secure EPT walk)"
+    )
+    tdx_vmcall_latency = Param.Latency(
+        "9017ns", "Round trip of TDCALL[TDG.VP.VMCALL]"
+    )
+    tdx_ve_exit_latency = Param.Latency(
+        "12137ns", "Round trip of a hypercall that goes through #VE"
+    )
+    tdx_async_exit_latency = Param.Latency(
+        "7236ns", "Extra cost of an interrupt taken while in a TD"
+    )
+    vm_exit_latency = Param.Latency(
+        "1781ns", "Hypercall round trip of an ordinary (non-TD) VM"
+    )
