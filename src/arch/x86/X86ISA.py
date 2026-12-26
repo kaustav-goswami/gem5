@@ -33,6 +33,7 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from m5.objects.AESUnit import X86AESUnit
 from m5.objects.BaseISA import BaseISA
 from m5.params import *
 
@@ -57,6 +58,9 @@ class X86ISA(BaseISA):
     name_string = Param.String(
         "Fake gem5 x86_64 CPU", "Processor name for CPUID instruction"
     )
+
+    # Pluggable AES support. NULL means AES instructions raise #UD.
+    aes_unit = Param.X86AESUnit(NULL, "AES unit, or NULL for none")
 
     # For the functions that return numerical values we use a vector of ints.
     # The order of the values is: EAX, EBX, EDX, ECX.

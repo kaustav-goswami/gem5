@@ -42,6 +42,7 @@ categories = [
     "compare",
     "logical",
     "save_and_restore_state",
+    "aes",
 ]
 
 microcode = """

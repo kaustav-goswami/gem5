@@ -1897,4 +1897,31 @@ let {{
                     insertBits(FpDestReg_uqw, hiIndex, loIndex, arg1Bits);
             }
         '''
+
+    class Aesround(Media3Op):
+        op_class = 'SimdAesOp'
+        code = '''
+            uint64_t result = 0;
+            fault = X86ISA::aesRoundMicroop(xc->tcBase(), FpSrcReg1_uqw,
+                    FpSrcReg2_uqw, ext, result);
+            FpDestReg_uqw = result;
+        '''
+
+    class Aesimc(Media2Op):
+        op_class = 'SimdAesOp'
+        code = '''
+            uint64_t result = 0;
+            fault = X86ISA::aesImcMicroop(xc->tcBase(), FpSrcReg1_uqw,
+                    result);
+            FpDestReg_uqw = result;
+        '''
+
+    class Aeskeygen(Media2Op):
+        op_class = 'SimdAesOp'
+        code = '''
+            uint64_t result = 0;
+            fault = X86ISA::aesKeygenMicroop(xc->tcBase(), FpSrcReg1_uqw,
+                    ext, result);
+            FpDestReg_uqw = result;
+        '''
 }};

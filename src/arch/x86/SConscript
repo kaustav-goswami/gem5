@@ -47,6 +47,7 @@ env.TagImplies('x86 isa', 'gem5 lib')
 
 env.TagImplies('isa', 'x86 isa')
 
+Source('aes_unit.cc', tags=['x86 isa'])
 Source('cpuid.cc', tags=['x86 isa'])
 Source('decoder.cc', tags=['x86 isa'])
 Source('decoder_tables.cc', tags=['x86 isa'])
@@ -83,6 +84,7 @@ SimObject(
     sim_objects=['X86Decoder'],
     tags=['x86 isa']
 )
+SimObject('AESUnit.py', sim_objects=['X86AESUnit'], tags=['x86 isa'])
 SimObject('X86ISA.py', sim_objects=['X86ISA'], tags=['x86 isa'])
 SimObject(
     'X86LocalApic.py',
@@ -329,7 +331,9 @@ python_files = (
     'x87/control/save_x87_status_word.py',
     'x87/control/save_and_restore_x87_control_word.py',
     'x87/control/save_and_restore_x87_environment.py',
-    'x87/no_operation.py'
+    'x87/no_operation.py',
+    'simd128/integer/aes/__init__.py',
+    'simd128/integer/aes/aes_instructions.py'
     )
 
 

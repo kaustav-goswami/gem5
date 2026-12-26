@@ -51,6 +51,8 @@ struct X86ISAParams;
 namespace X86ISA
 {
 
+class AESUnit;
+
 class ISA : public BaseISA
 {
   private:
@@ -88,6 +90,10 @@ class ISA : public BaseISA
 
     void copyRegsFrom(ThreadContext *src) override;
 
+    bool handleEnclaveAsyncExit(ThreadContext *tc) override;
+    void enclaveEnter(ThreadContext *tc, uint64_t enclave_id) override;
+    void enclaveExit(ThreadContext *tc) override;
+
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;
 
@@ -96,6 +102,12 @@ class ISA : public BaseISA
     std::string getVendorString() const;
 
     std::unique_ptr<X86CPUID> cpuid;
+
+    /** The attached AES unit, or nullptr. */
+    AESUnit *aesUnit() const { return _aesUnit; }
+
+  private:
+    AESUnit *_aesUnit;
 };
 
 } // namespace X86ISA

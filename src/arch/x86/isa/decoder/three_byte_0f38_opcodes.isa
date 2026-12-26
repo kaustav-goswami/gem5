@@ -139,6 +139,12 @@
             0x41: decode MODRM_MOD {
                 default: Inst::PHMINPOSUW(Vdq, Wdq);
             }
+            // AES. These raise #UD without an X86AESUnit.
+            0xDB: Inst::AESIMC(Vo, Wo);
+            0xDC: Inst::AESENC(Vo, Wo);
+            0xDD: Inst::AESENCLAST(Vo, Wo);
+            0xDE: Inst::AESDEC(Vo, Wo);
+            0xDF: Inst::AESDECLAST(Vo, Wo);
             default: Inst::UD2();
         }
         default: decode LEGACY_REPNE {

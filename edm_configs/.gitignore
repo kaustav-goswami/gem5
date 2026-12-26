@@ -1,0 +1,7 @@
+workloads/exp_swenc
+workloads/app_stream
+workloads/app_gups
+workloads/orig_stream
+workloads/orig_gups
+*.native
+__pycache__/
